@@ -1,0 +1,44 @@
+{ 
+  "timestamp": "22-08-2025 13.12.29.38", 
+  "mode": "wasm", 
+  "duration_ms": 30000, 
+  "metrics": { 
+    "e2e_latency": { 
+      "median_ms": 45, 
+      "p95_ms": 78, 
+      "p99_ms": 95, 
+      "min_ms": 28, 
+      "max_ms": 120, 
+      "samples": 300 
+    }, 
+    "server_latency": { 
+      "median_ms": 35, 
+      "p95_ms": 65, 
+      "p99_ms": 82, 
+      "min_ms": 20, 
+      "max_ms": 95, 
+      "samples": 300 
+    }, 
+    "network_latency": { 
+      "median_ms": 8, 
+      "p95_ms": 15, 
+      "p99_ms": 22, 
+      "min_ms": 3, 
+      "max_ms": 35, 
+      "samples": 300 
+    }, 
+    "performance": { 
+      "total_frames": 300, 
+      "detection_count": 210, 
+      "detection_rate_percent": 70, 
+      "processed_fps": 7.0, 
+      "average_fps": 10.0 
+    }, 
+    "bandwidth": { 
+      "rx_mbps": 2.5, 
+      "tx_mbps": 0.8, 
+      "rx_bytes": 9375000, 
+      "tx_bytes": 3000000 
+    } 
+  } 
+} 

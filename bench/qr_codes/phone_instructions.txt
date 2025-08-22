@@ -1,0 +1,26 @@
+WebRTC Object Detection - Phone Access Instructions
+
+Direct URL: http://10.44.72.172:5000
+
+Steps to Connect:
+1. Make sure your phone and computer are on the same WiFi network
+2. Open your phone's camera app
+3. Point it at the QR code (webrtc_qr.png)
+4. Tap the notification to open the link
+5. Allow camera permissions when prompted
+6. Use the camera controls to switch between front/back cameras
+
+Troubleshooting:
+- If the QR code doesn't work, manually type: http://10.44.72.172:5000
+- Ensure both devices are on the same WiFi network
+- Check if port 5000 is accessible
+- Try using a different browser on your phone
+
+Features:
+- Real-time object detection
+- Front/back camera switching
+- Mobile-optimized interface
+- Low latency processing
+
+Generated on: 2025-08-22 13:18:10
+Local IP: 10.44.72.172

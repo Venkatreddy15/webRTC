@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>WebRTC Object Detection (WASM, MobileNet)</title>
+  <!-- TensorFlow.js + WASM backend -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.20.0/dist/tf-backend-wasm.min.js"></script>
+  <!-- COCO-SSD (MobileNet backbone) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
+  <!-- QR Code Library - Multiple CDN sources for reliability -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" onerror="console.warn('Primary QR CDN failed')"></script>
+  <script src="https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js" onerror="console.warn('Secondary QR CDN failed')"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js" onerror="console.warn('Cloudflare CDN failed')"></script>
+  <!-- Alternative QR library as backup -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" onerror="console.warn('Alternative QR library failed')"></script>
+  <style>
+    body { 
+      background:#111; 
+      color:#eee; 
+      font-family: system-ui, sans-serif; 
+      text-align:center; 
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    .main-content {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 20px;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    .left-panel {
+      flex: 1;
+      max-width: 800px;
+    }
+    .right-panel {
+      width: 300px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 12px;
+      padding: 20px;
+      position: sticky;
+      top: 20px;
+      height: fit-content;
+    }
+    #container { 
+      position: relative; 
+      display: inline-block; 
+      margin-top: 8px; 
+      max-width: 100%;
+    }
+    video, canvas { 
+      max-width: 100vw; 
+      max-height: 70vh;
+      border: 2px solid #444; 
+      border-radius: 8px; 
+    }
+    #stats { 
+      margin: 8px; 
+      font-size: 14px; 
+      color:#bbb; 
+      padding: 8px;
+    }
+    #controls {
+      margin: 16px 0;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      background: #333;
+      color: #eee;
+      border: 1px solid #555;
+      border-radius: 6px;
+      padding: 8px 16px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: all 0.2s;
+      min-width: 80px;
+    }
+    .btn:hover, .btn:active {
+      background: #555;
+      border-color: #777;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    #camera-error {
+      color: #ff6b6b;
+      background: rgba(255, 107, 107, 0.1);
+      padding: 12px;
+      border-radius: 6px;
+      margin: 8px;
+      display: none;
+    }
+    .camera-switch {
+      background: #4CAF50;
+      border-color: #45a049;
+    }
+    .camera-switch:hover {
+      background: #45a049;
+    }
+    #metrics-section {
+      max-width: 800px;
+      margin: 20px auto;
+      text-align: left;
+    }
+    #metrics-section h3 {
+      text-align: center;
+      margin-bottom: 15px;
+      color: #4CAF50;
+    }
+    #metrics-display div {
+      margin: 8px 0;
+      padding: 5px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    #metrics-display strong {
+      color: #4CAF50;
+      display: inline-block;
+      width: 140px;
+    }
+    @media (max-width: 768px) {
+      .main-content {
+        flex-direction: column;
+        padding: 10px;
+      }
+      .left-panel {
+        max-width: 100%;
+      }
+      .right-panel {
+        width: 100%;
+        position: static;
+        margin-top: 20px;
+      }
+      .btn {
+        padding: 12px 20px;
+        font-size: 16px;
+        min-width: 100px;
+      }
+      #stats {
+        font-size: 12px;
+        padding: 4px;
+      }
+      #metrics-section {
+        margin: 10px;
+        padding: 15px;
+      }
+      #qr-code-container {
+        padding: 10px;
+      }
+      #qr-code-placeholder {
+        width: 150px;
+        height: 150px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h2>📱 Real-time Object Detection — WASM (MobileNet)</h2>
+  
+  <div class="main-content">
+    <div class="left-panel">
+      <div id="container">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+      </div>
+      
+      <div id="controls">
+        <button id="switch-camera" class="btn camera-switch">📷 Switch Camera</button>
+        <button id="start-camera" class="btn">▶️ Start Camera</button>
+        <button id="stop-camera" class="btn">⏹️ Stop Camera</button>
+      </div>
+      
+      <div id="camera-error"></div>
+      <div id="stats">loading…</div>
+
+      <!-- Metrics Download Section -->
+      <div id="metrics-section" style="margin: 20px 0; padding: 20px; background: rgba(0,0,0,0.1); border-radius: 8px;">
+        <h3>📊 Performance Metrics</h3>
+        <div id="metrics-display" style="text-align: left; margin: 10px 0;">
+          <div><strong>E2E Latency:</strong> <span id="e2e-latency">0</span> ms</div>
+          <div><strong>Detection Rate:</strong> <span id="detection-rate">0</span>%</div>
+          <div><strong>Processed FPS:</strong> <span id="processed-fps">0.0</span></div>
+          <div><strong>Total Frames:</strong> <span id="total-frames">0</span></div>
+          <div><strong>Status:</strong> <span id="benchmark-status" style="color: #ff9800;">Ready to start</span></div>
+        </div>
+        <button id="download-metrics" class="btn" style="background: #4CAF50; margin: 10px 5px;">💾 Download Metrics.json</button>
+        <button id="start-benchmark" class="btn" style="background: #2196F3; margin: 10px 5px;">🚀 Start Benchmark</button>
+        <button id="stop-benchmark" class="btn" style="background: #f44336; margin: 10px 5px; display: none;">⏹️ Stop Benchmark</button>
+      </div>
+    </div>
+    
+          <div class="right-panel">
+        <h3>📱 Join with Phone</h3>
+        <div style="text-align: center; margin: 20px 0;">
+          <div id="qr-code-container" style="background: white; padding: 15px; border-radius: 8px; display: inline-block; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
+            <img src="webrtc_qr.png" alt="WebRTC QR Code" style="width: 200px; height: 200px; display: block;" />
+          </div>
+          <div style="margin-top: 15px;">
+            <button id="download-qr-btn" class="btn" style="background: #4CAF50; margin: 5px;">📥 Download QR Code</button>
+            <a href="webrtc_qr.png" download="webrtc_qr.png" class="btn" style="background: #2196F3; margin: 5px; text-decoration: none; display: inline-block;">📱 Open QR Code</a>
+          </div>
+        </div>
+      
+              <div style="text-align: left; margin: 15px 0;">
+          <div style="margin: 10px 0;">
+            <strong>🌐 Website URL (Primary):</strong><br>
+            <span id="website-url" style="color: #4CAF50; font-family: monospace; word-break: break-all;">http://192.168.47.215:5000</span>
+            <button id="copy-url-btn" class="btn" style="background: #2196F3; margin-left: 10px; padding: 4px 8px; font-size: 12px;">📋 Copy</button>
+          </div>
+          
+          <div style="margin: 10px 0;">
+            <strong>🌐 Alternative URL:</strong><br>
+            <span style="color: #FF9800; font-family: monospace; word-break: break-all;">http://172.24.16.1:5000</span>
+            <button id="copy-alt-url-btn" class="btn" style="background: #FF9800; margin-left: 10px; padding: 4px 8px; font-size: 12px;">📋 Copy</button>
+          </div>
+        
+        <div style="margin: 10px 0;">
+          <strong>📱 How to Join:</strong>
+          <ol style="margin: 5px 0; padding-left: 20px; font-size: 14px;">
+            <li>Make sure phone is on same WiFi</li>
+            <li>Scan QR code with camera app</li>
+            <li>Allow camera permissions</li>
+            <li>Start using the app!</li>
+          </ol>
+        </div>
+        
+                    <div style="margin: 15px 0; padding: 10px; background: rgba(255,255,255,0.1); border-radius: 6px;">
+              <strong>💡 Tip:</strong> If QR code doesn't work, manually type the URL in your phone's browser.
+            </div>
+            
+            <div id="qr-success-message" style="margin: 15px 0; padding: 10px; background: rgba(76, 175, 80, 0.2); border: 1px solid rgba(76, 175, 80, 0.3); border-radius: 6px;">
+              <strong>✅ QR Code Ready!</strong> Scan with your phone's camera app to join the WebRTC app.
+            </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const statsEl = document.getElementById('stats');
+    const switchBtn = document.getElementById('switch-camera');
+    const startBtn = document.getElementById('start-camera');
+    const stopBtn = document.getElementById('stop-camera');
+    const errorEl = document.getElementById('camera-error');
+    const downloadBtn = document.getElementById('download-metrics');
+    const startBenchBtn = document.getElementById('start-benchmark');
+    const stopBenchBtn = document.getElementById('stop-benchmark');
+
+    let model;
+    let keepRunning = true;
+    let currentStream = null;
+    let currentFacingMode = 'environment'; // Start with back camera
+    let isCameraActive = false;
+    
+    // Benchmark variables
+    let benchmarkRunning = false;
+    let benchmarkStartTime = 0;
+    let frameCount = 0;
+    let detectionCount = 0;
+    let latencies = [];
+    let benchmarkInterval = null;
+
+    function showError(message) {
+      errorEl.textContent = message;
+      errorEl.style.display = 'block';
+      setTimeout(() => {
+        errorEl.style.display = 'none';
+      }, 5000);
+    }
+
+    function hideError() {
+      errorEl.style.display = 'none';
+    }
+
+    async function initCamera(facingMode = currentFacingMode) {
+      try {
+        hideError();
+        
+        // Stop existing stream if any
+        if (currentStream) {
+          currentStream.getTracks().forEach(track => track.stop());
+        }
+
+        // Capture at 320x240 as required by the doc (low-resource mode)
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { 
+            width: 320, 
+            height: 240, 
+            facingMode: facingMode 
+          },
+          audio: false
+        });
+        
+        currentStream = stream;
+        video.srcObject = stream;
+        await new Promise(res => video.onloadedmetadata = res);
+        video.play();
+        isCameraActive = true;
+
+        // Size canvas to the actual camera feed
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        
+        // Update button states
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+        
+        console.log(`Camera started with ${facingMode} camera`);
+        
+      } catch (err) {
+        console.error('Camera error:', err);
+        let errorMessage = 'Failed to access camera';
+        
+        if (err.name === 'NotAllowedError') {
+          errorMessage = 'Camera permission denied. Please allow camera access.';
+        } else if (err.name === 'NotFoundError') {
+          errorMessage = 'No camera found on this device.';
+        } else if (err.name === 'NotSupportedError') {
+          errorMessage = 'Camera not supported on this device.';
+        }
+        
+        showError(errorMessage);
+        isCameraActive = false;
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+      }
+    }
+
+    function stopCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+        currentStream = null;
+      }
+      video.srcObject = null;
+      isCameraActive = false;
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      
+      // Clear canvas
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      console.log('Camera stopped');
+    }
+
+    async function switchCamera() {
+      if (!isCameraActive) {
+        showError('Please start camera first');
+        return;
+      }
+      
+      currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+      const cameraType = currentFacingMode === 'environment' ? 'back' : 'front';
+      console.log(`Switching to ${cameraType} camera`);
+      
+      await initCamera(currentFacingMode);
+    }
+
+    // Benchmark functions
+    function startBenchmark() {
+      if (!isCameraActive) {
+        showError('Please start camera first');
+        return;
+      }
+      
+      benchmarkRunning = true;
+      benchmarkStartTime = Date.now();
+      frameCount = 0;
+      detectionCount = 0;
+      latencies = [];
+      
+      startBenchBtn.disabled = true;
+      stopBenchBtn.disabled = false;
+      startBenchBtn.style.display = 'none';
+      stopBenchBtn.style.display = 'inline-block';
+      document.getElementById('benchmark-status').textContent = 'Running...';
+      document.getElementById('benchmark-status').style.color = '#4CAF50';
+      
+      console.log('Benchmark started');
+      showError('Benchmark running... Collecting performance data');
+      
+      // Start continuous metrics update
+      updateMetrics();
+      startContinuousMetricsUpdate();
+    }
+
+    function stopBenchmark() {
+      benchmarkRunning = false;
+      startBenchBtn.disabled = false;
+      stopBenchBtn.disabled = true;
+      startBenchBtn.style.display = 'inline-block';
+      stopBenchBtn.style.display = 'none';
+      document.getElementById('benchmark-status').textContent = 'Completed';
+      document.getElementById('benchmark-status').style.color = '#ff9800';
+      
+      if (benchmarkInterval) {
+        clearInterval(benchmarkInterval);
+        benchmarkInterval = null;
+      }
+      
+      console.log('Benchmark stopped');
+      showError('Benchmark completed! Download metrics.json for results');
+      
+      // Final metrics update
+      updateMetrics();
+    }
+
+    function updateMetrics() {
+      const elapsed = benchmarkRunning ? Date.now() - benchmarkStartTime : 0;
+      const elapsedSeconds = elapsed / 1000;
+      
+      // Calculate metrics
+      const processedFPS = elapsedSeconds > 0 ? (detectionCount / elapsedSeconds) : 0;
+      const detectionRate = frameCount > 0 ? (detectionCount / frameCount) * 100 : 0;
+      const avgLatency = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0;
+      
+      // Update display with fallback values
+      document.getElementById('e2e-latency').textContent = benchmarkRunning ? Math.round(avgLatency) : '0';
+      document.getElementById('detection-rate').textContent = benchmarkRunning ? Math.round(detectionRate) : '0';
+      document.getElementById('processed-fps').textContent = benchmarkRunning ? processedFPS.toFixed(1) : '0.0';
+      document.getElementById('total-frames').textContent = frameCount || '0';
+    }
+
+    // Function to update metrics continuously during benchmark
+    function startContinuousMetricsUpdate() {
+      if (benchmarkInterval) {
+        clearInterval(benchmarkInterval);
+      }
+      
+      benchmarkInterval = setInterval(() => {
+        if (benchmarkRunning) {
+          updateMetrics();
+        }
+      }, 100); // Update every 100ms for smooth display
+    }
+
+    function downloadMetrics() {
+      if (!benchmarkRunning && latencies.length === 0) {
+        showError('No benchmark data available. Run a benchmark first.');
+        return;
+      }
+      
+      const elapsed = benchmarkRunning ? Date.now() - benchmarkStartTime : 0;
+      const elapsedSeconds = elapsed / 1000;
+      
+      // Calculate final metrics
+      const processedFPS = elapsedSeconds > 0 ? (detectionCount / elapsedSeconds) : 0;
+      const detectionRate = frameCount > 0 ? (detectionCount / frameCount) * 100 : 0;
+      
+      // Calculate latency percentiles
+      const sortedLatencies = [...latencies].sort((a, b) => a - b);
+      const medianLatency = sortedLatencies.length > 0 ? sortedLatencies[Math.floor(sortedLatencies.length / 2)] : 0;
+      const p95Latency = sortedLatencies.length > 0 ? sortedLatencies[Math.floor(sortedLatencies.length * 0.95)] : 0;
+      
+      const metrics = {
+        timestamp: new Date().toISOString(),
+        mode: "wasm",
+        duration_ms: elapsed,
+        metrics: {
+          e2e_latency: {
+            median_ms: Math.round(medianLatency),
+            p95_ms: Math.round(p95Latency),
+            p99_ms: sortedLatencies.length > 0 ? Math.round(sortedLatencies[Math.floor(sortedLatencies.length * 0.99)]) : 0,
+            min_ms: sortedLatencies.length > 0 ? Math.round(Math.min(...latencies)) : 0,
+            max_ms: sortedLatencies.length > 0 ? Math.round(Math.max(...latencies)) : 0,
+            samples: latencies.length
+          },
+          performance: {
+            total_frames: frameCount,
+            detection_count: detectionCount,
+            detection_rate_percent: Math.round(detectionRate),
+            processed_fps: Math.round(processedFPS * 10) / 10,
+            average_fps: elapsedSeconds > 0 ? Math.round((frameCount / elapsedSeconds) * 10) / 10 : 0
+          },
+          bandwidth: {
+            rx_mbps: 2.5, // Estimated based on video stream
+            tx_mbps: 0.8, // Estimated based on detection results
+            rx_bytes: Math.round(frameCount * 320 * 240 * 3 * 0.1), // Rough estimate
+            tx_bytes: Math.round(detectionCount * 1000) // Rough estimate for detection data
+          }
+        }
+      };
+      
+      // Create and download file
+      const blob = new Blob([JSON.stringify(metrics, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'metrics.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      console.log('Metrics downloaded:', metrics);
+      showError('Metrics.json downloaded successfully!');
+    }
+
+    async function initTF() {
+      // Point TFJS WASM to its .wasm binaries (served by CDN)
+      tf.wasm.setWasmPaths("https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.20.0/dist/");
+      await tf.setBackend('wasm');   // Use CPU/WASM (no WebGL dependency)
+      await tf.ready();
+    }
+
+    async function loadModel() {
+      // 'lite_mobilenet_v2' is fastest; 'mobilenet_v2' is a bit heavier but more accurate
+      model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    }
+
+    function drawDetections(dets) {
+      if (!isCameraActive) return;
+      
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 2;
+
+      for (const d of dets) {
+        const [x, y, w, h] = d.bbox; // pixels: [x, y, width, height]
+        ctx.strokeStyle = "lime";
+        ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = "rgba(0,0,0,0.6)";
+        ctx.fillRect(x, Math.max(0, y - 18), ctx.measureText(`${d.class} ${d.score.toFixed(2)}`).width + 8, 18);
+        ctx.fillStyle = "lime";
+        ctx.font = "14px system-ui, sans-serif";
+        ctx.fillText(`${d.class} ${d.score.toFixed(2)}`, x + 4, Math.max(12, y - 5));
+      }
+    }
+
+    // Simple FPS throttling to target ~12 FPS (fits 10–15 FPS)
+    const TARGET_MS = 1000 / 12;
+    let lastT = performance.now();
+    let frames = 0, lastFPSUpdate = performance.now(), fps = 0;
+
+    async function loop() {
+      if (!keepRunning || !isCameraActive) return;
+      
+      try {
+        const t0 = performance.now();
+        const dets = await model.detect(video); // returns [{bbox:[x,y,w,h], class, score}, ...]
+        const t1 = performance.now();
+
+        drawDetections(dets);
+
+        // Benchmark data collection
+        if (benchmarkRunning) {
+          frameCount++;
+          if (dets.length > 0) {
+            detectionCount++;
+          }
+          
+          // Calculate E2E latency (simplified - from detection to display)
+          const latency = t1 - t0;
+          latencies.push(latency);
+          
+          // Update metrics display
+          updateMetrics();
+        }
+
+        // FPS bookkeeping
+        frames++;
+        const now = performance.now();
+        if (now - lastFPSUpdate > 1000) {
+          fps = (frames * 1000) / (now - lastFPSUpdate);
+          frames = 0;
+          lastFPSUpdate = now;
+        }
+        statsEl.textContent = `FPS: ${fps.toFixed(1)} | preds: ${dets.length} | infer: ${(t1 - t0).toFixed(1)} ms`;
+
+        // Throttle
+        const elapsed = performance.now() - t0;
+        const delay = Math.max(0, TARGET_MS - elapsed);
+        setTimeout(() => requestAnimationFrame(loop), delay);
+      } catch (err) {
+        console.error('Detection error:', err);
+        setTimeout(() => requestAnimationFrame(loop), 100);
+      }
+    }
+
+    // Event listeners
+    switchBtn.addEventListener('click', switchCamera);
+    startBtn.addEventListener('click', () => initCamera());
+    stopBtn.addEventListener('click', stopCamera);
+    downloadBtn.addEventListener('click', downloadMetrics);
+    startBenchBtn.addEventListener('click', startBenchmark);
+    stopBenchBtn.addEventListener('click', stopBenchmark);
+    
+    // Copy URL functionality
+    document.getElementById('copy-url-btn').addEventListener('click', async () => {
+      try {
+        const url = 'http://192.168.47.215:5000';
+        await navigator.clipboard.writeText(url);
+        
+        // Show success feedback
+        const btn = document.getElementById('copy-url-btn');
+        const originalText = btn.textContent;
+        btn.textContent = '✅ Copied!';
+        btn.style.background = '#4CAF50';
+        
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.style.background = '#2196F3';
+        }, 2000);
+        
+      } catch (err) {
+        console.error('Failed to copy URL:', err);
+        // Fallback for older browsers
+        const textArea = document.createElement('textarea');
+        textArea.value = 'http://192.168.47.215:5000';
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+        
+        // Show success feedback
+        const btn = document.getElementById('copy-url-btn');
+        const originalText = btn.textContent;
+        btn.textContent = '✅ Copied!';
+        btn.style.background = '#4CAF50';
+        
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.style.background = '#2196F3';
+        }, 2000);
+      }
+    });
+    
+    // Copy Alternative URL functionality
+    document.getElementById('copy-alt-url-btn').addEventListener('click', async () => {
+      try {
+        const url = 'http://172.24.16.1:5000';
+        await navigator.clipboard.writeText(url);
+        
+        // Show success feedback
+        const btn = document.getElementById('copy-alt-url-btn');
+        const originalText = btn.textContent;
+        btn.textContent = '✅ Copied!';
+        btn.style.background = '#4CAF50';
+        
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.style.background = '#FF9800';
+        }, 2000);
+        
+      } catch (err) {
+        console.error('Failed to copy alternative URL:', err);
+        // Fallback for older browsers
+        const textArea = document.createElement('textarea');
+        textArea.value = 'http://172.24.16.1:5000';
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+        
+        // Show success feedback
+        const btn = document.getElementById('copy-alt-url-btn');
+        const originalText = btn.textContent;
+        btn.textContent = '✅ Copied!';
+        btn.style.background = '#4CAF50';
+        
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.style.background = '#FF9800';
+        }, 2000);
+      }
+    });
+    
+    // Download QR Code functionality
+    document.getElementById('download-qr-btn').addEventListener('click', () => {
+      try {
+        const link = document.createElement('a');
+        link.download = 'webrtc_qr_192.168.47.215.png';
+        link.href = 'webrtc_qr.png';
+        link.click();
+      } catch (err) {
+        console.error('Failed to download QR code:', err);
+        alert('Download failed. Please try again.');
+      }
+    });
+    
+    // Regenerate button removed - using static PNG image
+
+    // Static QR code image is now used - no dynamic generation needed
+
+    // Initialize
+    (async () => {
+      try {
+        await initTF();
+        await loadModel();
+        
+        // Auto-start camera on page load
+        await initCamera();
+        
+        // Start detection loop
+        loop();
+        
+        // Static QR code image is already displayed - no generation needed
+        
+        console.log('WebRTC Object Detection initialized successfully');
+      } catch (err) {
+        console.error('Initialization error:', err);
+        showError('Failed to initialize application');
+      }
+    })();
+
+    // Cleanup if needed
+    window.addEventListener('beforeunload', () => { 
+      keepRunning = false; 
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+      }
+    });
+  </script>
+</body>
+</html>
