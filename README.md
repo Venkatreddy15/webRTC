@@ -353,3 +353,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ---
 
 **Made with ❤️ for real-time AI vision applications**
+
+---
+
+**Made with ❤️ for real-time AI vision applications**
